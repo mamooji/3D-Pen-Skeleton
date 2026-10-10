@@ -20,7 +20,7 @@ Live at **https://trace3dpen.com** (Cloudflare in front, a Cloudflare Origin CA 
 
 **Phase 2 (background removal in the browser):** live since 2026-10-09 and working on a Mac (Chrome) and an iPhone (Safari); Cloudflare caches the model. **Pick up here:** around 2026-10-20, run the downsizing check in the Phase 2 checklist; if the server rarely cuts photos out itself, downsize the VPS.
 
-**Better 3D shapes:** started 2026-10-09 to fix boxy objects like cars, which come out as cigars. Step 1 (Shape, Width, Side panels) is live. Next: try more boxy objects, then decide whether step 2 (a front photo) is needed.
+**Better 3D shapes:** started 2026-10-09 to fix boxy objects like cars, which come out as cigars. Step 1 (Shape, Width, Side panels) is live and looks good. Step 2 (an optional front photo) is prototyped: front outline + Brick rounding gives a real car shape. Next: build it (see "Better 3D shapes", step 2), then check it with a real front photo.
 
 **Next up:**
 1. **Build a few models** (in progress) and photograph them: these feed both the launch posts and the landing page gallery (add them to `GALLERY` in `frontend/src/landing/Landing.tsx`; photos go in `frontend/public/landing/gallery/`).
@@ -150,11 +150,15 @@ This removes ~90% of server load and lets the VPS shrink to ~€4–5/mo.
 - [x] **Side panels** (user request, prototyped 2026-10-09): extra copies of the outline on each side, cut from the body parallel to the photo at about 85% of the half-width. At k=6 a panel matches the outline almost exactly (95% of its area, wheel arches included); at k=3 it's a smoothed, smaller outline (78%). An Advanced switch, off by default, shown only when Shape isn't Round; one panel per side. Printed once, labelled "Side panel: make 2", with each rib's and ring's attachment line on it and matching lines on the ribs and rings; in the 3D preview.
 - [x] API params (`shape`, `width_cm`, `panels`) and tests: Round reproduces today's templates exactly; boxy ribs have flat sides at the chosen width; the width defaults from the length and replaces the thickness; panels sit at ±85% and print. Checked in the real app with the 911 photo: print pages, 3D preview, PDF.
 - [x] Deployed; the live API returns the boxy template with panels and its PDF.
-- [ ] Try a few more boxy things (a truck, a box, a chair) on the live site.
+- [x] Tried more boxy things on the live site (2026-10-10): looks good.
 - Known limits: the cabin is as wide as the body, and the nose doesn't narrow in the top view. That's for step 2.
 
-### Step 2: Side + front photos (if step 1 isn't enough)
-- [ ] Optional second (and third) photo: **front** (and **top**). The 3D shape is where the outlines overlap (a visual hull, like modelling from blueprints). The ribs are front-view cross-sections, so a front photo gives each rib's real shape instead of a guess: correct width at every height, a narrower cabin, separate wheels. Line the photos up by the object's height. Runs on the CPU, nothing extra to pay for.
+### Step 2: Side + front photos (in progress)
+- [x] **Prototype** (2026-10-10, the 911 side photo and a *drawn* stand-in front outline at 991 Turbo proportions; no freely licensed straight-on front photo turned up on Commons or Openverse). At each height, the front outline's half-width (the larger of left and right from its centre line) becomes the thickness wherever the side outline is. The photos are lined up by the object's top and bottom, so either can be any size or zoom; the width came out exactly right (118 px, as the real proportions predict). On its own this gives square-cut ends in the top view, so it's combined with step 1's rounding: `h = min(front, W * tanh(k * h0 / W))`, with `W` the front's widest half-width. **k=6 (Brick) looks best:** the real front shape (wide body, cabin narrowing above the shoulder, narrower roof) with rounded nose, tail, roof and sills. At k=3 the rounding makes the lower body bulge.
+- [ ] Validate with a **real** straight-on front (or rear) photo before deploying.
+- [ ] **Backend:** each photo is uploaded on its own as today (own `image_id`, cut out in the browser or on the server). `/api/template` and `/api/export` take an optional `front_id`. With it, the front photo sets the width, so `width_cm` is ignored; Shape sets the rounding (Round → k=2, then 3–6). Side panels still work. Tests: lining up and scaling by height; a front outline narrower at the top gives ribs narrower at the top; no `front_id` gives exactly today's templates.
+- [ ] **Frontend:** "Add a front view (optional)" under the photo, with its own cut-out preview and a remove button; Width is hidden while a front photo is in use, with a note that the width comes from the front photo. Re-upload both photos if the server has forgotten them. Upload event: `view: front`.
+- Known limits: between the wheels the body is filled in (only the outermost width at each height is kept). The nose doesn't narrow from above without a top photo, which stays out of this version (they're hard to find).
 
 ### Held back (revisit if there's demand)
 - **Magic wand / brush editor** (Segment Anything in the browser): fixes wrong cut-outs and picks out a single part. The car's cut-out is already right, so this doesn't help the current problem.
