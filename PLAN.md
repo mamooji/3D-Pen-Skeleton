@@ -2,7 +2,7 @@
 
 Goal: launch the app publicly as fast as possible, cheaply, and able to handle many users at once. Accounts and paid tiers come after launch.
 
-## Where we left off (2026-10-09)
+## Where we left off (2026-10-10)
 
 Live at **https://trace3dpen.com** (Cloudflare in front, a Cloudflare Origin CA certificate on Caddy): landing page at `/`, tool at `/app/`, Ko-fi tips. Every push to `main` deploys automatically. The product is named **Trace 3D Pen** to match the domain. Phase 1 §1–5 are done; next up is building a few models to photograph, then launch posts.
 
@@ -20,7 +20,7 @@ Live at **https://trace3dpen.com** (Cloudflare in front, a Cloudflare Origin CA 
 
 **Phase 2 (background removal in the browser):** live since 2026-10-09 and working on a Mac (Chrome) and an iPhone (Safari); Cloudflare caches the model. **Pick up here:** around 2026-10-20, run the downsizing check in the Phase 2 checklist; if the server rarely cuts photos out itself, downsize the VPS.
 
-**Better 3D shapes:** started 2026-10-09 to fix boxy objects like cars, which come out as cigars. Step 1 (Shape, Width, Side panels) is live and looks good. Step 2 (an optional front photo) is prototyped: front outline + Brick rounding gives a real car shape. Next: build it (see "Better 3D shapes", step 2), then check it with a real front photo.
+**Better 3D shapes:** started 2026-10-09 to fix boxy objects like cars, which come out as cigars. Step 1 (Shape, Width, Side panels) is live and looks good. Step 2 (an optional front photo) is prototyped: front outline + Brick rounding gives a real car shape. **Pick up here:** build step 2 (see "Better 3D shapes", step 2: backend, then frontend), then check it with a real straight-on front photo of a car that the user will find. The prototype scripts were temporary; the formula and findings are recorded in step 2.
 
 **Next up:**
 1. **Build a few models** (in progress) and photograph them: these feed both the launch posts and the landing page gallery (add them to `GALLERY` in `frontend/src/landing/Landing.tsx`; photos go in `frontend/public/landing/gallery/`).
