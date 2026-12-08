@@ -57,13 +57,15 @@ class Params(BaseModel):
     stack: bool = True
     features: bool = False
     shape: int = Field(0, ge=0, le=4)  # 0 round (the default), 1..4 increasingly boxy
-    width_cm: float | None = Field(None, ge=1.0, le=100.0)  # boxy shapes only; None picks one from the length; ignored with a front photo
-    panels: bool = False  # side panels, boxy shapes (or with a front photo) only
+    width_cm: float | None = Field(None, ge=1.0, le=100.0)  # boxy shapes only; None picks one from the length; ignored with a front or top photo
+    panels: bool = False  # side panels, boxy shapes (or with a front or top photo) only
+    top_flip: bool = False  # the object faces the other way in the top photo than in the side photo
 
 
 class TemplateRequest(BaseModel):
     image_id: str
     front_id: str | None = None  # a front view of the same object, uploaded like any photo; sets the width
+    top_id: str | None = None  # a top view, likewise; sets the width along the length
     params: Params = Params()
 
 
@@ -128,7 +130,8 @@ async def segment(file: UploadFile, request: Request, mask: UploadFile | None = 
 
 def _build(req: TemplateRequest):
     front = _get(req.front_id) if req.front_id else None
-    return build_template(_get(req.image_id), req.params.model_dump(), front)
+    top = _get(req.top_id) if req.top_id else None
+    return build_template(_get(req.image_id), req.params.model_dump(), front, top)
 
 
 def _check_build_limit(request: Request):

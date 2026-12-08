@@ -60,7 +60,10 @@ def test_template_with_a_front_photo(client):
     assert t["info"]["front"] and not plain["info"]["front"]
     assert t["model"] != plain["model"]
     assert client.post("/api/export", json=body).content.startswith(b"%PDF")
-    # A forgotten front photo is a 404 too, so the app sends both photos again.
+    top = client.post("/api/template", json={**body, "top_id": front, "params": {"shape": 4, "top_flip": True}})
+    assert top.json()["info"]["top"] and top.json()["info"]["params"]["top_flip"]
+    # A forgotten front or top photo is a 404 too, so the app sends all the photos again.
+    assert client.post("/api/template", json={**body, "top_id": "0" * 40}).status_code == 404
     gone = client.post("/api/template", json={**body, "front_id": "0" * 40})
     assert gone.status_code == 404
 

@@ -10,7 +10,7 @@ from PIL import Image
 
 from . import curves, slicer
 from .features import feature_lines
-from .inflate import boxy, fit_to_front, front_half_widths, half_thickness, signed_fields
+from .inflate import boxy, fit_to_views, front_half_widths, half_thickness, signed_fields, top_half_widths
 from .layout import Piece, pack
 from .render import Page, Path
 from .segment import clean_mask, crop_to_work, extract_mask, load_image, load_mask
@@ -34,7 +34,7 @@ DETAIL = {
 
 # Shape 1..4 -> how steeply the sides rise to full width (see inflate.boxy). 0 is round (the plain balloon).
 BOXY_K = {1: 3.0, 2: 4.0, 3: 5.0, 4: 6.0}
-# With a front photo the body is never a plain balloon, so Round means gently rounded edges.
+# With a front or top photo the body is never a plain balloon, so Round means gently rounded edges.
 FRONT_K = {0: 2.0, **BOXY_K}
 # Width when none is given, as a fraction of the object's length (left to right in the photo); a car is ~0.41.
 DEFAULT_WIDTH = 0.4
@@ -83,7 +83,7 @@ def preview_png(prep: Prepared) -> bytes:
     return buf.getvalue()
 
 
-def resolve_params(p: dict, front: bool = False) -> dict:
+def resolve_params(p: dict, views: bool = False) -> dict:
     detail = int(np.clip(p.get("detail", 3), 1, 5))
     out = dict(DETAIL[detail])
     out.update(
@@ -95,9 +95,10 @@ def resolve_params(p: dict, front: bool = False) -> dict:
         features=bool(p.get("features", False)),
         shape=int(np.clip(p.get("shape", 0), 0, 4)),
         width_cm=float(p["width_cm"]) if p.get("width_cm") else None,
+        top_flip=bool(p.get("top_flip", False)),
     )
-    # Panels only make sense on a boxy body, which a front photo always gives.
-    out["panels"] = bool(p.get("panels", False)) and (out["shape"] > 0 or front)
+    # Panels only make sense on a boxy body, which a front or top photo always gives.
+    out["panels"] = bool(p.get("panels", False)) and (out["shape"] > 0 or views)
     for k in ("ribs", "rings"):
         if p.get(k) is not None:
             out[k] = int(p[k])
@@ -112,9 +113,12 @@ class Template:
     model: list[dict]
 
 
-def build_template(prep: Prepared, params: dict, front: Prepared | None = None) -> Template:
-    """front: an optional front (or back) view of the same object, which sets its width at each height."""
-    P = resolve_params(params, front is not None)
+def build_template(prep: Prepared, params: dict, front: Prepared | None = None,
+                   top: Prepared | None = None) -> Template:
+    """front, top: optional front (or back) and top views of the same object. The front view sets its width at
+    each height, the top view along its length."""
+    views = front is not None or top is not None
+    P = resolve_params(params, views)
     T, sigma, tol = P["thickness"], P["sigma"], P["tol"]
     x0, y0, x1, y1 = prep.bbox
     min_area = P["min_frac"] * float(prep.mask.sum())
@@ -122,10 +126,11 @@ def build_template(prep: Prepared, params: dict, front: Prepared | None = None) 
 
     # Boxy shapes square the body up to a real width, which then sets the depth instead of the thickness.
     signed, width_cm = prep.signed, None
-    if front is not None:  # the front photo sets the width at each height; Shape sets how rounded the edges are
-        half_widths = front_half_widths(front.mask, y0, y1, prep.mask.shape[0])
-        signed = fit_to_front(prep.signed, half_widths, FRONT_K[P["shape"]])
-        width_cm = round(2 * float(half_widths.max()) * scale / 10, 1)
+    if views:  # the photos set the width; Shape sets how rounded the edges are
+        rows = front_half_widths(front.mask, y0, y1, prep.mask.shape[0]) if front is not None else None
+        cols = top_half_widths(top.mask, x0, x1, prep.mask.shape[1], P["top_flip"]) if top is not None else None
+        signed = fit_to_views(prep.signed, FRONT_K[P["shape"]], rows, cols)
+        width_cm = round(2 * min(float(w.max()) for w in (rows, cols) if w is not None) * scale / 10, 1)
         T = 1.0
     elif P["shape"]:
         width_cm = P["width_cm"] or round(DEFAULT_WIDTH * (x1 - x0) * scale / 10, 1)
@@ -316,8 +321,9 @@ def build_template(prep: Prepared, params: dict, front: Prepared | None = None) 
         "pages": len(pages),
         "size_mm": [round((x1 - x0) * scale, 1), round((y1 - y0) * scale, 1)],
         "params": {k: P[k] for k in ("detail", "ribs", "rings", "thickness", "size_cm", "paper", "stack", "features",
-                                     "shape", "width_cm", "panels")},
-        "width_cm": width_cm,  # the width used (from the front photo, or the default); None when round
+                                     "shape", "width_cm", "panels", "top_flip")},
+        "width_cm": width_cm,  # the width used (from the photos, or the default); None when round
         "front": front is not None,
+        "top": top is not None,
     }
     return Template(pages, warnings, info, model)

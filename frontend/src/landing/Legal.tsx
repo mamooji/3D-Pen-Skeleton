@@ -64,7 +64,8 @@ export function Privacy() {
         side. If your browser can run it, it also cuts out the object itself;
         otherwise our server does that step. Then the photo (and the cut-out, if
         your browser made it) goes to our server, which builds the shape your
-        template is made from. An optional front view is handled the same way.
+        template is made from. Optional front and top views are handled the same
+        way.
       </p>
       <ul>
         <li>
@@ -112,9 +113,9 @@ export function Privacy() {
           your IP address
         </li>
         <li>
-          a few actions: uploading a photo (whether it's a side or front view,
-          and whether the cut-out was made in your browser or on our server),
-          downloading a PDF, and clicking a Ko-fi link
+          a few actions: uploading a photo (whether it's a side, front or top
+          view, and whether the cut-out was made in your browser or on our
+          server), downloading a PDF, and clicking a Ko-fi link
         </li>
       </ul>
       <p>

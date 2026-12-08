@@ -21,6 +21,7 @@ import {
 import { cutOut, startCutoutModel } from "./lib/cutout";
 import { shrinkPhoto } from "./lib/image";
 import Uploader from "./components/Uploader";
+import MoreViews, { type ViewKind } from "./components/MoreViews";
 import Controls from "./components/Controls";
 import TemplatePreview from "./components/TemplatePreview";
 import { ModeToggle } from "@/components/mode-toggle";
@@ -56,7 +57,7 @@ interface Sent {
 /** Cut the object out (in the browser if possible) and upload the photo. */
 async function uploadPhoto(
   file: File,
-  view: "side" | "front",
+  view: "side" | ViewKind,
   onWait?: () => void,
 ) {
   const photo = await shrinkPhoto(file);
@@ -70,6 +71,13 @@ async function uploadPhoto(
   };
 }
 
+interface View {
+  id: string;
+  preview: string;
+}
+
+const NO_VIEWS = { front: null, top: null };
+
 function isImage(file: File) {
   // Some systems give photos (e.g. HEIC) no type at all; let the server decide those.
   return !file.type || file.type.startsWith("image/");
@@ -78,11 +86,9 @@ function isImage(file: File) {
 export default function App() {
   const [imageId, setImageId] = useState<string | null>(null);
   const [cutout, setCutout] = useState<string | null>(null);
-  // An optional front view of the same object, which sets its width.
-  const [front, setFront] = useState<{ id: string; preview: string } | null>(
-    null,
-  );
-  const [frontBusy, setFrontBusy] = useState(false);
+  // Optional front and top views of the same object, which set its width.
+  const [views, setViews] = useState<Record<ViewKind, View | null>>(NO_VIEWS);
+  const [viewBusy, setViewBusy] = useState({ front: false, top: false });
   const [params, setParams] = useState<Params>(DEFAULT_PARAMS);
   const [result, setResult] = useState<TemplateResult | null>(null);
   const [segmenting, setSegmenting] = useState(false);
@@ -94,8 +100,9 @@ export default function App() {
   const [thanks, setThanks] = useState(false);
   // The uploaded photos and their cut-outs, so they can be sent again if the server has forgotten them.
   const uploaded = useRef<Sent | null>(null);
-  const uploadedFront = useRef<Sent | null>(null);
-  const frontId = front?.id ?? null;
+  const uploadedViews = useRef<Record<ViewKind, Sent | null>>({ ...NO_VIEWS });
+  const frontId = views.front?.id ?? null;
+  const topId = views.top?.id ?? null;
 
   // Get background removal ready in the browser while the user picks a photo.
   useEffect(startCutoutModel, []);
@@ -110,9 +117,9 @@ export default function App() {
     try {
       const r = await uploadPhoto(file, "side", () => setGettingReady(true));
       uploaded.current = r.sent;
-      // A new side photo is most likely a new object, so its old front view no longer fits.
-      uploadedFront.current = null;
-      setFront(null);
+      // A new side photo is most likely a new object, so its old front and top views no longer fit.
+      uploadedViews.current = { ...NO_VIEWS };
+      setViews(NO_VIEWS);
       setImageId(r.id);
       setCutout(r.preview);
     } catch (e) {
@@ -123,29 +130,30 @@ export default function App() {
     }
   }
 
-  async function onFrontFile(file: File) {
+  async function onViewFile(kind: ViewKind, file: File) {
     if (!isImage(file)) {
       setError("That file isn't an image. Try a JPG or PNG photo.");
       return;
     }
     setError(null);
-    setFrontBusy(true);
+    setViewBusy((b) => ({ ...b, [kind]: true }));
     try {
-      const r = await uploadPhoto(file, "front");
-      uploadedFront.current = r.sent;
-      setFront({ id: r.id, preview: r.preview });
-      // Brick's flat sides and rounded corners look best with a front photo; Round makes the lower body bulge.
-      if (!front && params.shape === 0) setParams({ ...params, shape: 4 });
+      const r = await uploadPhoto(file, kind);
+      uploadedViews.current[kind] = r.sent;
+      setViews((v) => ({ ...v, [kind]: { id: r.id, preview: r.preview } }));
+      // Brick's flat sides and rounded corners look best with these photos; Round makes the lower body bulge.
+      if (!views.front && !views.top)
+        setParams((p) => (p.shape === 0 ? { ...p, shape: 4 } : p));
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setFrontBusy(false);
+      setViewBusy((b) => ({ ...b, [kind]: false }));
     }
   }
 
-  function removeFront() {
-    uploadedFront.current = null;
-    setFront(null);
+  function removeView(kind: ViewKind) {
+    uploadedViews.current[kind] = null;
+    setViews((v) => ({ ...v, [kind]: null }));
   }
 
   /** Run `fn` with the current photos, uploading them again once if the server says one has expired. */
@@ -159,13 +167,15 @@ export default function App() {
       if (!(e instanceof ApiError && e.status === 404 && uploaded.current))
         throw e;
       // Ids come from the photos' contents, so sending them again gives the same ids.
-      const side = uploaded.current;
-      const fr = photos.frontId ? uploadedFront.current : null;
-      const [s, f] = await Promise.all([
-        segment(side.photo, side.mask),
-        fr && segment(fr.photo, fr.mask),
+      const resend = (sent: Sent | null) =>
+        sent ? segment(sent.photo, sent.mask).then((r) => r.image_id) : null;
+      const { front, top } = uploadedViews.current;
+      const [imageId, frontId, topId] = await Promise.all([
+        resend(uploaded.current),
+        photos.frontId ? resend(front) : null,
+        photos.topId ? resend(top) : null,
       ]);
-      return fn({ imageId: s.image_id, frontId: f?.image_id ?? null });
+      return fn({ imageId: imageId!, frontId, topId });
     }
   }
 
@@ -177,7 +187,7 @@ export default function App() {
       setBuilding(true);
       try {
         setResult(
-          await withPhotos({ imageId, frontId }, (p) =>
+          await withPhotos({ imageId, frontId, topId }, (p) =>
             template(p, params, ctrl.signal),
           ),
         );
@@ -192,13 +202,13 @@ export default function App() {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [imageId, frontId, params]);
+  }, [imageId, frontId, topId, params]);
 
   async function onDownload() {
     if (!imageId) return;
     setDownloading(true);
     try {
-      const blob = await withPhotos({ imageId, frontId }, (p) =>
+      const blob = await withPhotos({ imageId, frontId, topId }, (p) =>
         exportPdf(p, params),
       );
       const url = URL.createObjectURL(blob);
@@ -245,21 +255,32 @@ export default function App() {
           <Uploader onFile={onFile} busy={segmenting} cutout={cutout} />
           {imageId && (
             <>
-              <Uploader
-                title="Front view (optional)"
-                description="A straight-on photo of the front or back. It sets the real width at each height, like a car's narrower roof."
-                onFile={onFrontFile}
-                busy={frontBusy}
-                cutout={front?.preview ?? null}
-                onRemove={removeFront}
-                compact
-                footer={false}
+              <MoreViews
+                previews={{
+                  front: views.front?.preview ?? null,
+                  top: views.top?.preview ?? null,
+                }}
+                busy={viewBusy}
+                onFile={onViewFile}
+                onRemove={removeView}
+                topFlip={params.top_flip}
+                onFlip={() =>
+                  setParams({ ...params, top_flip: !params.top_flip })
+                }
               />
               <Controls
                 params={params}
                 resolved={result?.info.params}
                 widthCm={result?.info.width_cm}
-                hasFront={!!front}
+                widthFrom={
+                  views.front && views.top
+                    ? "the photos"
+                    : views.front
+                      ? "the front photo"
+                      : views.top
+                        ? "the top photo"
+                        : null
+                }
                 onChange={setParams}
               />
               <Button
@@ -358,8 +379,8 @@ const STEPS = [
   <>
     Upload a <strong className="text-foreground">side-view</strong> photo of one
     object, ideally on a plain background. For boxy things like cars, you can
-    add a straight-on <strong className="text-foreground">front view</strong>{" "}
-    too.
+    add straight-on <strong className="text-foreground">front</strong> and{" "}
+    <strong className="text-foreground">top</strong> views too.
   </>,
   <>
     The app cuts out the object and uses its outline as the{" "}

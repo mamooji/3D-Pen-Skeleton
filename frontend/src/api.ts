@@ -15,6 +15,8 @@ export interface Params {
   width_cm: number | null;
   /** Side panels, for boxy shapes. */
   panels: boolean;
+  /** The object faces the other way in the top photo than in the side photo. */
+  top_flip: boolean;
 }
 
 export const DEFAULT_PARAMS: Params = {
@@ -29,6 +31,7 @@ export const DEFAULT_PARAMS: Params = {
   shape: 0,
   width_cm: null,
   panels: false,
+  top_flip: false,
 };
 
 export interface Polyline3D {
@@ -45,10 +48,11 @@ export interface TemplateResult {
     pages: number;
     size_mm: [number, number];
     params: Params;
-    /** The width used: from the front photo, or for a boxy shape (the default when none was set); null when round. */
+    /** The width used: from the photos, or for a boxy shape (the default when none was set); null when round. */
     width_cm: number | null;
-    /** Whether a front photo set the width. */
+    /** Whether a front or top photo set the width. */
     front: boolean;
+    top: boolean;
   };
   model: Polyline3D[];
 }
@@ -110,10 +114,11 @@ export async function segment(
   return (await request("/api/segment", { method: "POST", body: form })).json();
 }
 
-/** The uploaded photos a template is built from: the side view, and optionally a front view that sets the width. */
+/** The uploaded photos a template is built from: the side view, and optionally front and top views that set the width. */
 export interface Photos {
   imageId: string;
   frontId: string | null;
+  topId: string | null;
 }
 
 function post(
@@ -128,6 +133,7 @@ function post(
     body: JSON.stringify({
       image_id: photos.imageId,
       front_id: photos.frontId,
+      top_id: photos.topId,
       params,
     }),
     signal,

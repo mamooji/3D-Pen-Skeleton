@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from app import slicer
-from app.inflate import boxy, front_half_widths, half_thickness, without_stalks
+from app.inflate import boxy, front_half_widths, half_thickness, top_half_widths, without_stalks
 from app.pipeline import PANEL, PANEL_DEPTH, build_template, prepare, prepare_mask
 from app.render import page_svg, pages_pdf
 
@@ -202,6 +202,53 @@ def test_front_photo_sets_the_width_at_each_height(zoom):
     top, bottom = rib_half_widths(t, 0.0)  # the one rib, through the middle
     assert bottom == pytest.approx(80.0, rel=0.04)
     assert top == pytest.approx(50.0, rel=0.06)  # the cabin is narrower
+
+
+def car_top(zoom=1.0, wide=False, pad=30):
+    """A stand-in top view, nose up: 400 px long, 160 wide, the first quarter tapering to 80 wide at the nose."""
+    n, half = round(400 * zoom), 80 * zoom
+    t = np.arange(n) / n
+    w = np.where(t < 0.25, half * (0.5 + 2 * t), half)
+    m = np.zeros((n + 2 * pad, round(2 * half) + 2 * pad), bool)
+    xs = np.arange(m.shape[1]) - m.shape[1] / 2 + 0.5
+    m[pad:pad + n] = np.abs(xs)[None, :] < w[:, None]
+    return np.rot90(m) if wide else m  # rot90: nose to the left
+
+
+@pytest.mark.parametrize("zoom,wide", [(0.6, False), (1.5, False), (1.0, True)])
+def test_top_widths_line_up_by_the_ends(zoom, wide):
+    cols = 440  # bar(): 400 px long, columns 20..420
+    w = top_half_widths(car_top(zoom, wide), 20.0, 420.0, cols)
+    assert w[25] == pytest.approx(42.0, abs=3)  # the narrow nose at the left end
+    assert w[200:400].mean() == pytest.approx(80.0, rel=0.03)
+    assert w[:19].max() == 0 and w[421:].max() == 0
+    flipped = top_half_widths(car_top(zoom, wide), 20.0, 420.0, cols, flip=True)
+    assert flipped[415] == pytest.approx(42.0, abs=3) and flipped[60:240].mean() == pytest.approx(80.0, rel=0.03)
+
+
+def ring_half_width_at(t, x_mm):
+    """The |depth| of the bottom ring (B, the body) at x_mm along the length, in the 3D model."""
+    ring = min((np.asarray(l["pts"]) for l in t.model if np.ptp(np.asarray(l["pts"])[:, 1]) == 0
+                and np.ptp(np.asarray(l["pts"])[:, 2]) > 0), key=lambda r: r[0, 1])
+    a, b = ring, np.roll(ring, -1, axis=0)  # each edge of the closed loop
+    hit = (a[:, 0] - x_mm) * (b[:, 0] - x_mm) <= 0
+    t = (x_mm - a[hit, 0]) / np.where(b[hit, 0] == a[hit, 0], 1, b[hit, 0] - a[hit, 0])
+    return np.abs(a[hit, 2] + t * (b[hit, 2] - a[hit, 2])).max()  # where the loop crosses x = x_mm
+
+
+def test_top_photo_narrows_the_nose():
+    prep = prepare_mask(bar())  # 400 x 100 px; at 40 cm, 1 mm per px; model x runs -200..200
+    front = prepare_mask(car_front())
+    both = build_template(prep, {"size_cm": 40, "shape": 4}, front, prepare_mask(car_top()))
+    assert both.info["top"] and both.info["front"]
+    assert ring_half_width_at(both, -185) < 0.65 * ring_half_width_at(both, 50)  # the nose is narrower
+    no_top = build_template(prep, {"size_cm": 40, "shape": 4}, front)
+    assert ring_half_width_at(no_top, -185) > 0.85 * ring_half_width_at(no_top, 50)  # square-ish without it
+    flipped = build_template(prep, {"size_cm": 40, "shape": 4, "top_flip": True}, front, prepare_mask(car_top()))
+    assert ring_half_width_at(flipped, 185) < 0.65 * ring_half_width_at(flipped, -50)
+    # On its own, the top photo sets the width too.
+    alone = build_template(prep, {"size_cm": 40, "shape": 0}, None, prepare_mask(car_top()))
+    assert alone.info["width_cm"] == pytest.approx(16.0, rel=0.03)
 
 
 def test_front_photo_works_with_round_and_panels():

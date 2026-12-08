@@ -30,8 +30,8 @@ interface Props {
   resolved?: Params;
   /** The width the last template used, shown while the width is automatic. */
   widthCm?: number | null;
-  /** A front photo sets the width, so Width and Thickness give way to a note. */
-  hasFront?: boolean;
+  /** Which photos set the width (e.g. "the front photo"), so Width and Thickness give way to a note; null if none. */
+  widthFrom?: string | null;
   onChange: (p: Params) => void;
 }
 
@@ -50,7 +50,7 @@ export default function Controls({
   params,
   resolved,
   widthCm,
-  hasFront = false,
+  widthFrom = null,
   onChange,
 }: Props) {
   const [advanced, setAdvanced] = useState(false);
@@ -89,7 +89,7 @@ export default function Controls({
           id="shape"
           label="Shape"
           help={
-            hasFront
+            widthFrom
               ? "How rounded the edges are. Brick suits cars: flat sides with rounded corners."
               : "Round suits animals, fruit and characters. Boxy gives flat sides and a real width, for cars, boxes and furniture."
           }
@@ -100,11 +100,11 @@ export default function Controls({
           display={SHAPE_LABELS[params.shape]}
           onChange={(v) => set({ shape: v })}
         />
-        {hasFront ? (
+        {widthFrom ? (
           <div className="flex items-center justify-between gap-2 text-sm">
             <Label>Width</Label>
             <span className="text-muted-foreground tabular-nums">
-              {widthCm ?? "…"} cm (from the front photo)
+              {widthCm ?? "…"} cm (from {widthFrom})
             </span>
           </div>
         ) : boxy ? (
@@ -218,7 +218,7 @@ export default function Controls({
               checked={params.features}
               onChange={(v) => set({ features: v })}
             />
-            {(boxy || hasFront) && (
+            {(boxy || widthFrom) && (
               <SwitchField
                 id="panels"
                 label="Side panels"

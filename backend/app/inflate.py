@@ -11,7 +11,7 @@ thickness: the body occupies |depth| <= h(x, y).
 
 That suits rounded things (animals, fruit, characters). Boxy things like cars
 come out as cigars, so boxy() can square the body up to a chosen width, and
-fit_to_front() can take the width at each height from a front photo.
+fit_to_views() can take the width from front and top photos.
 """
 from __future__ import annotations
 
@@ -95,42 +95,72 @@ def without_stalks(mask: np.ndarray, frac: float = STALK_FRAC) -> np.ndarray:
     return labels == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
 
 
-def front_half_widths(front: np.ndarray, top: float, bottom: float, rows: int) -> np.ndarray:
-    """The front view's half-width at each row of the side view, in side-view pixels.
+def _half_widths(view: np.ndarray) -> np.ndarray:
+    """The view's half-width at each row from its top to its bottom, mirrors and the like left out.
 
-    The two views are lined up by the object's top and bottom, so either photo can be any size or zoom. At
-    each height the half-width is the larger of left and right from the front's centre line, so a slightly
-    off-centre photo isn't made narrower. Only the outermost width counts (gaps, like between wheels, fill in),
-    and mirrors and the like are left out (see without_stalks). Rows above or below the side view's object are 0.
+    At each row it's the larger of left and right from the centre line, so a slightly off-centre photo isn't made
+    narrower. Only the outermost width counts (gaps, like between wheels, fill in). The rows span the object as
+    photographed, stalks included, because the side view shows those too (a car's antenna, say).
     """
-    ys, _ = np.nonzero(front)
-    fy0, fy1 = ys.min(), ys.max() + 1  # lined up as photographed: the side view has the antenna too
-    body = without_stalks(front)
+    ys, _ = np.nonzero(view)
+    body = without_stalks(view)
     _, xs = np.nonzero(body)
     centre = (xs.min() + xs.max() + 1) / 2
-    band = body[fy0:fy1]
+    band = body[ys.min():ys.max() + 1]
     filled = band.any(axis=1)
     left = band.argmax(axis=1)
     right = band.shape[1] - band[:, ::-1].argmax(axis=1)
-    half = np.where(filled, np.maximum(centre - left, right - centre), 0.0)
+    return np.where(filled, np.maximum(centre - left, right - centre), 0.0)
 
-    n, span = fy1 - fy0, bottom - top
-    y = np.arange(rows) + 0.5  # side-view pixel centres
-    f = (y - top) * n / span - 0.5  # the same heights in front-view rows
-    out = np.interp(f, np.arange(n), half) * span / n
-    out[(y < top) | (y > bottom)] = 0.0
+
+def _line_up(half: np.ndarray, lo: float, hi: float, n: int) -> np.ndarray:
+    """Stretch half-widths measured along one view onto the side view's pixels lo..hi (of n), scaling them too."""
+    m, span = len(half), hi - lo
+    p = np.arange(n) + 0.5  # side-view pixel centres
+    f = (p - lo) * m / span - 0.5  # the same places in the other view
+    out = np.interp(f, np.arange(m), half) * span / m
+    out[(p < lo) | (p > hi)] = 0.0
     return out.astype(np.float32)
 
 
-def fit_to_front(signed: np.ndarray, half_widths: np.ndarray, k: float) -> np.ndarray:
-    """Give the body the front view's width at each height, with boxy()'s rounded edges.
+def front_half_widths(front: np.ndarray, top: float, bottom: float, rows: int) -> np.ndarray:
+    """The front view's half-width at each row of the side view, in side-view pixels.
 
-    half_widths: one per row (see front_half_widths). Rounding alone, to the widest half-width, keeps the
-    nose and tail from being cut off square in the top view; the front view then narrows the cabin and roof.
+    The two views are lined up by the object's top and bottom, so either photo can be any size or zoom. Rows above
+    or below the side view's object are 0. See _half_widths for how the width at each height is measured.
     """
-    out = boxy(signed, float(half_widths.max()), k)
+    return _line_up(_half_widths(front), top, bottom, rows)
+
+
+def top_half_widths(top_view: np.ndarray, left: float, right: float, cols: int, flip: bool = False) -> np.ndarray:
+    """The top view's half-width at each column of the side view, in side-view pixels.
+
+    The object's length runs along the top photo's longer side, and the views are lined up by the object's two
+    ends. The top photo's top end (or left end, if it's wider than tall) goes to the side photo's left end; flip
+    swaps them, for when the object faces the other way in one of the photos.
+    """
+    ys, xs = np.nonzero(top_view)
+    along = top_view if np.ptp(ys) >= np.ptp(xs) else top_view.T
+    half = _half_widths(along)
+    return _line_up(half[::-1] if flip else half, left, right, cols)
+
+
+def fit_to_views(signed: np.ndarray, k: float, rows: np.ndarray | None = None,
+                 cols: np.ndarray | None = None) -> np.ndarray:
+    """Give the body the front view's width at each height and the top view's along its length, rounded like boxy().
+
+    rows: half-widths per row (see front_half_widths); cols: per column (see top_half_widths). Either may be
+    None. Rounding alone, up to the narrower view's full width, keeps the nose and tail from being cut off square
+    when there's no top view; the front view narrows the cabin and roof, the top view the nose and tail.
+    """
+    limits = [w for w in (rows, cols) if w is not None]
+    out = boxy(signed, min(float(w.max()) for w in limits), k)
+    limit = np.full(signed.shape, np.inf, np.float32)
+    if rows is not None:
+        limit = np.minimum(limit, rows[:, None])
+    if cols is not None:
+        limit = np.minimum(limit, cols[None, :])
     inside = signed > 0
-    limit = np.broadcast_to(half_widths[:, None], signed.shape)
     out[inside] = np.maximum(np.minimum(out[inside], limit[inside]), 0.5)  # 0.5: as signed_fields keeps it > 0
     return out
 
