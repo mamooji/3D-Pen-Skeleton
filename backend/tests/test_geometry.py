@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from app import slicer
-from app.inflate import boxy, front_half_widths, half_thickness
+from app.inflate import boxy, front_half_widths, half_thickness, without_stalks
 from app.pipeline import PANEL, PANEL_DEPTH, build_template, prepare, prepare_mask
 from app.render import page_svg, pages_pdf
 
@@ -170,6 +170,18 @@ def test_front_widths_line_up_by_height_at_any_zoom():
         assert w[60:115].mean() == pytest.approx(80.0, rel=0.03)  # the body: 160 / 2 in side pixels
         assert w[25:55].mean() == pytest.approx(50.0, rel=0.03)  # the cabin: 100 / 2
         assert w[:19].max() == 0 and w[121:].max() == 0  # nothing above or below the object
+
+
+def test_mirrors_are_left_out_of_the_front():
+    plain = car_front()  # cabin x 60..160 above row 70, body x 30..190 below
+    mirrored = plain.copy()
+    mirrored[52:64, 36:52] = mirrored[52:64, 168:184] = True  # mirror heads beside the cabin...
+    mirrored[57:60, 52:60] = mirrored[57:60, 160:168] = True  # ...on thin stalks
+    w_plain = front_half_widths(plain, 20.0, 120.0, 140)
+    w_mirrored = front_half_widths(mirrored, 20.0, 120.0, 140)
+    assert w_mirrored[42:54].max() < 55  # the cabin's 50, not the mirrors' 74
+    assert np.abs(w_mirrored - w_plain).max() < 3  # px; the opening only rounds the corners a little
+    assert without_stalks(mirrored).sum() == without_stalks(plain).sum()
 
 
 def rib_half_widths(t, x_mm):

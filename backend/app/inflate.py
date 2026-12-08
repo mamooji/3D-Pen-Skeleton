@@ -74,18 +74,41 @@ def boxy(signed: np.ndarray, half_width: float, k: float) -> np.ndarray:
     return out
 
 
+# Parts joined on by a stalk thinner than this share of the object's smaller side (mirrors, antennas) are dropped
+# from front and top photos before measuring widths. 3% was too small to cut a car's mirror stalks.
+STALK_FRAC = 0.05
+
+
+def without_stalks(mask: np.ndarray, frac: float = STALK_FRAC) -> np.ndarray:
+    """The mask minus small parts joined on by thin stalks, like a car's side mirrors and antenna.
+
+    Opens the mask with a disk (radius frac of the object's smaller side), which cuts the stalks, then keeps
+    the biggest piece, which drops what they held. The body keeps its shape apart from slightly rounder corners.
+    """
+    ys, xs = np.nonzero(mask)
+    r = max(1, round(frac * min(np.ptp(ys), np.ptp(xs))))
+    disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    opened = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, disk)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(opened)
+    if n < 2:  # nothing left: the object is thinner than the disk, so keep it as it is
+        return mask
+    return labels == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
+
+
 def front_half_widths(front: np.ndarray, top: float, bottom: float, rows: int) -> np.ndarray:
     """The front view's half-width at each row of the side view, in side-view pixels.
 
     The two views are lined up by the object's top and bottom, so either photo can be any size or zoom. At
     each height the half-width is the larger of left and right from the front's centre line, so a slightly
-    off-centre photo isn't made narrower. Only the outermost width counts (gaps, like between wheels, fill in).
-    Rows above or below the side view's object are 0.
+    off-centre photo isn't made narrower. Only the outermost width counts (gaps, like between wheels, fill in),
+    and mirrors and the like are left out (see without_stalks). Rows above or below the side view's object are 0.
     """
-    ys, xs = np.nonzero(front)
-    fy0, fy1 = ys.min(), ys.max() + 1
+    ys, _ = np.nonzero(front)
+    fy0, fy1 = ys.min(), ys.max() + 1  # lined up as photographed: the side view has the antenna too
+    body = without_stalks(front)
+    _, xs = np.nonzero(body)
     centre = (xs.min() + xs.max() + 1) / 2
-    band = front[fy0:fy1]
+    band = body[fy0:fy1]
     filled = band.any(axis=1)
     left = band.argmax(axis=1)
     right = band.shape[1] - band[:, ::-1].argmax(axis=1)
