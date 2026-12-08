@@ -45,8 +45,10 @@ export interface TemplateResult {
     pages: number;
     size_mm: [number, number];
     params: Params;
-    /** The width used for a boxy shape (the default when none was set); null when round. */
+    /** The width used: from the front photo, or for a boxy shape (the default when none was set); null when round. */
     width_cm: number | null;
+    /** Whether a front photo set the width. */
+    front: boolean;
   };
   model: Polyline3D[];
 }
@@ -108,31 +110,38 @@ export async function segment(
   return (await request("/api/segment", { method: "POST", body: form })).json();
 }
 
+/** The uploaded photos a template is built from: the side view, and optionally a front view that sets the width. */
+export interface Photos {
+  imageId: string;
+  frontId: string | null;
+}
+
 function post(
   path: string,
-  imageId: string,
+  photos: Photos,
   params: Params,
   signal?: AbortSignal,
 ) {
   return request(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image_id: imageId, params }),
+    body: JSON.stringify({
+      image_id: photos.imageId,
+      front_id: photos.frontId,
+      params,
+    }),
     signal,
   });
 }
 
 export async function template(
-  imageId: string,
+  photos: Photos,
   params: Params,
   signal?: AbortSignal,
 ): Promise<TemplateResult> {
-  return (await post("/api/template", imageId, params, signal)).json();
+  return (await post("/api/template", photos, params, signal)).json();
 }
 
-export async function exportPdf(
-  imageId: string,
-  params: Params,
-): Promise<Blob> {
-  return (await post("/api/export", imageId, params)).blob();
+export async function exportPdf(photos: Photos, params: Params): Promise<Blob> {
+  return (await post("/api/export", photos, params)).blob();
 }

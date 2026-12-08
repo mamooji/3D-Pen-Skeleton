@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from app import slicer
-from app.inflate import boxy, half_thickness
+from app.inflate import boxy, front_half_widths, half_thickness
 from app.pipeline import PANEL, PANEL_DEPTH, build_template, prepare, prepare_mask
 from app.render import page_svg, pages_pdf
 
@@ -151,6 +151,55 @@ def test_side_panels():
     svg = "".join(page_svg(p) for p in t.pages)
     assert "Side panel: make 2" in svg and PANEL in svg
     assert all("won't fit" in w for w in t.warnings)  # 40 cm is bigger than A4, nothing else
+
+
+def car_front(scale=1.0, pad=30):
+    """A stand-in front view: a wide body (bottom 60%) under a narrower cabin (top 40%), 100 px tall at scale 1."""
+    h, body, cabin = round(100 * scale), round(160 * scale), round(100 * scale)
+    m = np.zeros((h + 2 * pad, body + 2 * pad), bool)
+    top = pad + round(0.4 * h)
+    m[pad:top, pad + (body - cabin) // 2:pad + (body + cabin) // 2] = True
+    m[top:pad + h, pad:pad + body] = True
+    return m
+
+
+def test_front_widths_line_up_by_height_at_any_zoom():
+    side_rows, top, bottom = 140, 20.0, 120.0  # bar(): 100 px tall, rows 20..120
+    for zoom in (0.5, 1.0, 3.0):
+        w = front_half_widths(car_front(zoom), top, bottom, side_rows)
+        assert w[60:115].mean() == pytest.approx(80.0, rel=0.03)  # the body: 160 / 2 in side pixels
+        assert w[25:55].mean() == pytest.approx(50.0, rel=0.03)  # the cabin: 100 / 2
+        assert w[:19].max() == 0 and w[121:].max() == 0  # nothing above or below the object
+
+
+def rib_half_widths(t, x_mm):
+    """The widest |depth| of the rib at x_mm in the 3D model: in its top 30% (the cabin) and the rest."""
+    (rib,) = [np.asarray(l["pts"]) for l in t.model if np.ptp(np.asarray(l["pts"])[:, 0]) == 0
+              and abs(l["pts"][0][0] - x_mm) < 1]
+    y_lo, y_hi = rib[:, 1].min(), rib[:, 1].max()  # y is up in the model
+    cut = y_hi - 0.3 * (y_hi - y_lo)
+    upper, lower = rib[rib[:, 1] > cut], rib[rib[:, 1] < cut]
+    return np.abs(upper[:, 2]).max(), np.abs(lower[:, 2]).max()
+
+
+@pytest.mark.parametrize("zoom", [0.7, 2.0])
+def test_front_photo_sets_the_width_at_each_height(zoom):
+    prep = prepare_mask(bar())  # 400 x 100 px; at 40 cm, 1 mm per px
+    t = build_template(prep, {"size_cm": 40, "shape": 4, "width_cm": 50, "ribs": 1}, prepare_mask(car_front(zoom)))
+    assert t.info["front"] and t.info["width_cm"] == pytest.approx(16.0, rel=0.03)  # not the 50 cm asked for
+    top, bottom = rib_half_widths(t, 0.0)  # the one rib, through the middle
+    assert bottom == pytest.approx(80.0, rel=0.04)
+    assert top == pytest.approx(50.0, rel=0.06)  # the cabin is narrower
+
+
+def test_front_photo_works_with_round_and_panels():
+    prep, front = prepare_mask(bar()), prepare_mask(car_front())
+    t = build_template(prep, {"size_cm": 40, "shape": 0, "panels": True}, front)
+    assert t.info["params"]["panels"]
+    assert len([l for l in t.model if l["color"] == PANEL]) == 2
+    # Round is gentler than Brick: less of the rib sits at the full width.
+    brick = build_template(prep, {"size_cm": 40, "shape": 4}, front)
+    assert t.model != brick.model
 
 
 def test_oversize_warns():

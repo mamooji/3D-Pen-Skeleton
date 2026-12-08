@@ -10,7 +10,8 @@ The object is assumed mirror-symmetric front-to-back, so h is the half
 thickness: the body occupies |depth| <= h(x, y).
 
 That suits rounded things (animals, fruit, characters). Boxy things like cars
-come out as cigars, so boxy() can square the body up to a chosen width.
+come out as cigars, so boxy() can square the body up to a chosen width, and
+fit_to_front() can take the width at each height from a front photo.
 """
 from __future__ import annotations
 
@@ -70,6 +71,44 @@ def boxy(signed: np.ndarray, half_width: float, k: float) -> np.ndarray:
     out = signed.copy()
     inside = signed > 0
     out[inside] = half_width * np.tanh(k * signed[inside] / half_width)
+    return out
+
+
+def front_half_widths(front: np.ndarray, top: float, bottom: float, rows: int) -> np.ndarray:
+    """The front view's half-width at each row of the side view, in side-view pixels.
+
+    The two views are lined up by the object's top and bottom, so either photo can be any size or zoom. At
+    each height the half-width is the larger of left and right from the front's centre line, so a slightly
+    off-centre photo isn't made narrower. Only the outermost width counts (gaps, like between wheels, fill in).
+    Rows above or below the side view's object are 0.
+    """
+    ys, xs = np.nonzero(front)
+    fy0, fy1 = ys.min(), ys.max() + 1
+    centre = (xs.min() + xs.max() + 1) / 2
+    band = front[fy0:fy1]
+    filled = band.any(axis=1)
+    left = band.argmax(axis=1)
+    right = band.shape[1] - band[:, ::-1].argmax(axis=1)
+    half = np.where(filled, np.maximum(centre - left, right - centre), 0.0)
+
+    n, span = fy1 - fy0, bottom - top
+    y = np.arange(rows) + 0.5  # side-view pixel centres
+    f = (y - top) * n / span - 0.5  # the same heights in front-view rows
+    out = np.interp(f, np.arange(n), half) * span / n
+    out[(y < top) | (y > bottom)] = 0.0
+    return out.astype(np.float32)
+
+
+def fit_to_front(signed: np.ndarray, half_widths: np.ndarray, k: float) -> np.ndarray:
+    """Give the body the front view's width at each height, with boxy()'s rounded edges.
+
+    half_widths: one per row (see front_half_widths). Rounding alone, to the widest half-width, keeps the
+    nose and tail from being cut off square in the top view; the front view then narrows the cabin and roof.
+    """
+    out = boxy(signed, float(half_widths.max()), k)
+    inside = signed > 0
+    limit = np.broadcast_to(half_widths[:, None], signed.shape)
+    out[inside] = np.maximum(np.minimum(out[inside], limit[inside]), 0.5)  # 0.5: as signed_fields keeps it > 0
     return out
 
 

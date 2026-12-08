@@ -51,6 +51,20 @@ def test_upload_then_template_and_export(client):
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
 
 
+def test_template_with_a_front_photo(client):
+    side = upload(client, cutout_png()).json()["image_id"]
+    front = upload(client, cutout_png(r=80, seed=1)).json()["image_id"]
+    plain = client.post("/api/template", json={"image_id": side}).json()
+    body = {"image_id": side, "front_id": front, "params": {"shape": 4}}
+    t = client.post("/api/template", json=body).json()
+    assert t["info"]["front"] and not plain["info"]["front"]
+    assert t["model"] != plain["model"]
+    assert client.post("/api/export", json=body).content.startswith(b"%PDF")
+    # A forgotten front photo is a 404 too, so the app sends both photos again.
+    gone = client.post("/api/template", json={**body, "front_id": "0" * 40})
+    assert gone.status_code == 404
+
+
 def test_upload_survives_a_restart(client, tmp_path, monkeypatch):
     image_id = upload(client, cutout_png()).json()["image_id"]
     monkeypatch.setattr(main, "cache", PreparedCache(tmp_path))  # fresh memory, same disk

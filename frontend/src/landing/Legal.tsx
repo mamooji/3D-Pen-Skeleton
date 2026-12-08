@@ -3,7 +3,7 @@ import { APP_PATH, PRIVACY_PATH, SITE, TERMS_PATH } from "@/site";
 import { Layout } from "./Layout";
 
 // Change this whenever either page's substance changes.
-const UPDATED = "October 9, 2026";
+const UPDATED = "December 8, 2026";
 
 function LegalPage({
   title,
@@ -64,7 +64,7 @@ export function Privacy() {
         side. If your browser can run it, it also cuts out the object itself;
         otherwise our server does that step. Then the photo (and the cut-out, if
         your browser made it) goes to our server, which builds the shape your
-        template is made from.
+        template is made from. An optional front view is handled the same way.
       </p>
       <ul>
         <li>
@@ -112,9 +112,9 @@ export function Privacy() {
           your IP address
         </li>
         <li>
-          a few actions: uploading a photo (and whether the cut-out was made in
-          your browser or on our server), downloading a PDF, and clicking a
-          Ko-fi link
+          a few actions: uploading a photo (whether it's a side or front view,
+          and whether the cut-out was made in your browser or on our server),
+          downloading a PDF, and clicking a Ko-fi link
         </li>
       </ul>
       <p>
